@@ -21,10 +21,13 @@ class FrameDataInAgt #(
 
     //  variable definition
     typedef FrameDataTxn #(DATA_WIDTH) TXN;
+    //  the sequencer carries nothing but the transaction type, so it is a type
+    //  specialization rather than a derived class (no FrameDataSqr.sv)
+    typedef uvm_sequencer #(.REQ (TXN)) SQR;
 
     VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK) video_cfg;
 
-    FrameDataSqr #(DATA_WIDTH, PIXEL_PER_CLOCK) sqr;
+    SQR sqr;
     FrameDataDrv #(DATA_WIDTH, PIXEL_PER_CLOCK) drv;
     FrameDataInMon #(DATA_WIDTH, PIXEL_PER_CLOCK) mon;
 
@@ -43,7 +46,7 @@ class FrameDataInAgt #(
         is_active = video_cfg.video_drv_en;
 
         if (is_active == UVM_ACTIVE) begin
-            sqr = FrameDataSqr #(DATA_WIDTH, PIXEL_PER_CLOCK)::type_id::create("sqr", this);
+            sqr = SQR::type_id::create("sqr", this);
             drv = FrameDataDrv #(DATA_WIDTH, PIXEL_PER_CLOCK)::type_id::create("drv", this);
             uvm_config_db #(VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK))::set(this, "sqr", "video_cfg", video_cfg);
             uvm_config_db #(VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK))::set(this, "drv", "video_cfg", video_cfg);

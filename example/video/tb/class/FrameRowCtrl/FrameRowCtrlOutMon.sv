@@ -43,13 +43,13 @@ class FrameRowCtrlOutMon #(
     task main_phase(uvm_phase phase);
         TXN txn;
 
-        bit vsync_prev;
-        bit vsync_curr;
+        logic vsync_prev;
+        logic vsync_curr;
 
         @(posedge vif.clk)
         vsync_prev = vif.vout_vsync;
         vsync_curr = vif.vout_vsync;
-        while (!(vsync_prev == ~video_cfg.frame_cfg.v_sync_pos && vsync_curr == video_cfg.frame_cfg.v_sync_pos)) begin
+        while (!(vsync_prev === ~video_cfg.frame_cfg.v_sync_pos && vsync_curr === video_cfg.frame_cfg.v_sync_pos)) begin
             @(posedge vif.clk)
             vsync_prev = vsync_curr;
             vsync_curr = vif.vout_vsync;

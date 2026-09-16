@@ -35,7 +35,7 @@ class FrameDataTxn #(
     //  {R, G, B} dynamic array
     bit [3*DATA_WIDTH - 1: 0] frame_data [];
 
-    protected bit mem_allocated = 0;
+    bit mem_allocated = 0;
 
     //  time stamp
     longint unsigned timestamp = 0;
@@ -45,12 +45,7 @@ class FrameDataTxn #(
     //  Registry
     //----------
 
-    `uvm_object_param_utils_begin(FrameDataTxn #(DATA_WIDTH))
-        `uvm_field_int(frame_width, UVM_ALL_ON)
-        `uvm_field_int(frame_height, UVM_ALL_ON)
-        `uvm_field_array_int(frame_data, UVM_ALL_ON)
-        `uvm_field_int(timestamp, UVM_ALL_ON | UVM_NOCOMPARE)
-    `uvm_object_utils_end
+    `uvm_object_param_utils(FrameDataTxn #(DATA_WIDTH))
 
 
     //--------
@@ -59,6 +54,73 @@ class FrameDataTxn #(
 
     function new(string name="FrameDataTxn");
         super.new(name);
+    endfunction
+
+    function void do_copy(uvm_object rhs);
+        FrameDataTxn #(DATA_WIDTH) rhs_txn;
+
+        if (!$cast(rhs_txn, rhs)) begin
+            `uvm_fatal(get_name(), "do_copy: rhs is not a FrameDataTxn.")
+        end
+        super.do_copy(rhs);
+
+        frame_width = rhs_txn.frame_width;
+        frame_height = rhs_txn.frame_height;
+        prefix_vsync = rhs_txn.prefix_vsync;
+        suffix_vsync = rhs_txn.suffix_vsync;
+        frame_data = new[rhs_txn.frame_data.size()] (rhs_txn.frame_data);
+        mem_allocated = rhs_txn.mem_allocated;
+        timestamp = rhs_txn.timestamp;
+    endfunction
+
+    //  timestamp is deliberately not compared: it records when the frame was seen,
+    //  not what the DUT produced (the scoreboard checks it in latency_check).
+    function bit do_compare(uvm_object rhs, uvm_comparer comparer);
+        FrameDataTxn #(DATA_WIDTH) rhs_txn;
+        int unsigned i;
+
+        if (!$cast(rhs_txn, rhs)) begin
+            `uvm_error(get_name(), "do_compare: rhs is not a FrameDataTxn.")
+            return 0;
+        end
+        if (!super.do_compare(rhs, comparer)) begin
+            return 0;
+        end
+
+        void'(comparer.compare_field_int("frame_width", frame_width, rhs_txn.frame_width,
+            $bits(frame_width)));
+        void'(comparer.compare_field_int("frame_height", frame_height, rhs_txn.frame_height,
+            $bits(frame_height)));
+        void'(comparer.compare_field_int("frame_data_size", frame_data.size(),
+            rhs_txn.frame_data.size(), 32));
+
+        //  A frame holds millions of pixels, so only mismatching ones are handed to the
+        //  comparer - it accumulates the result and honours its own show_max.
+        if (frame_data.size() == rhs_txn.frame_data.size()) begin
+            for (i = 0; i < frame_data.size(); i++) begin
+                if (frame_data[i] !== rhs_txn.frame_data[i]) begin
+                    void'(comparer.compare_field_int($sformatf("frame_data[%0d]", i),
+                        frame_data[i], rhs_txn.frame_data[i], 3*DATA_WIDTH));
+                end
+            end
+        end
+
+        //  uvm_comparer (UVM 1.2) exposes its miscompare count as the result field
+        return (comparer.result == 0);
+    endfunction
+
+    //  the single source of this object's text form; do_print reuses it
+    function string convert2string();
+        return $sformatf(
+            {"frame_width=%0d frame_height=%0d prefix_vsync=%0b suffix_vsync=%0b ",
+             "frame_data.size=%0d timestamp=%0d"},
+            frame_width, frame_height, prefix_vsync, suffix_vsync, frame_data.size(),
+            timestamp);
+    endfunction
+
+    function void do_print(uvm_printer printer);
+        super.do_print(printer);
+        printer.print_string("txn", convert2string());
     endfunction
 
     function void alloc_mem();

@@ -21,9 +21,6 @@ class FrameDataBaseSeq #(
 
     `uvm_object_param_utils(FrameDataBaseSeq #(DATA_WIDTH, PIXEL_PER_CLOCK))
 
-    //  handler to sequencer
-    `uvm_declare_p_sequencer(FrameDataSqr #(DATA_WIDTH, PIXEL_PER_CLOCK))
-
     VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK) video_cfg;
 
     function new(string name="FrameDataBaseSeq");
@@ -33,7 +30,7 @@ class FrameDataBaseSeq #(
     virtual task pre_start();
         super.pre_start();
 
-        if (!uvm_config_db #(VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK))::get(p_sequencer, "", "video_cfg", video_cfg)) begin
+        if (!uvm_config_db #(VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK))::get(m_sequencer, "", "video_cfg", video_cfg)) begin
             `uvm_fatal("FrameDataBaseSeq", "video configuration is not set.")
         end
     endtask

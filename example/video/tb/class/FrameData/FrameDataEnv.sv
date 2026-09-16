@@ -22,8 +22,8 @@ class FrameDataEnv #(
 
     VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK) video_cfg;
 
-    FrameDataInAgt #(DATA_WIDTH, PIXEL_PER_CLOCK) i_agt;
-    FrameDataOutAgt #(DATA_WIDTH, PIXEL_PER_CLOCK) o_agt;
+    FrameDataInAgt #(DATA_WIDTH, PIXEL_PER_CLOCK) iagt;
+    FrameDataOutAgt #(DATA_WIDTH, PIXEL_PER_CLOCK) oagt;
     FrameDataCov #(DATA_WIDTH, PIXEL_PER_CLOCK) cov;
     FrameDataRefMdl #(DATA_WIDTH) mdl;
     FrameDataScb #(DATA_WIDTH, PIXEL_PER_CLOCK) scb;
@@ -53,11 +53,11 @@ class FrameDataEnv #(
         cov_en = video_cfg.cov_en;
         fault_inject_en = video_cfg.fault_inject_en;
 
-        i_agt = FrameDataInAgt #(DATA_WIDTH, PIXEL_PER_CLOCK)::type_id::create("i_agt", this);
-        uvm_config_db #(VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK))::set(this, "i_agt", "video_cfg", video_cfg);
+        iagt = FrameDataInAgt #(DATA_WIDTH, PIXEL_PER_CLOCK)::type_id::create("iagt", this);
+        uvm_config_db #(VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK))::set(this, "iagt", "video_cfg", video_cfg);
 
-        o_agt = FrameDataOutAgt #(DATA_WIDTH, PIXEL_PER_CLOCK)::type_id::create("o_agt", this);
-        uvm_config_db #(VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK))::set(this, "o_agt", "video_cfg", video_cfg);
+        oagt = FrameDataOutAgt #(DATA_WIDTH, PIXEL_PER_CLOCK)::type_id::create("oagt", this);
+        uvm_config_db #(VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK))::set(this, "oagt", "video_cfg", video_cfg);
 
         if (cov_en) begin
             cov = FrameDataCov #(DATA_WIDTH, PIXEL_PER_CLOCK)::type_id::create("cov", this);
@@ -86,7 +86,7 @@ class FrameDataEnv #(
         super.connect_phase(phase);
 
         if (cov_en) begin
-            i_agt.ap.connect(cov_sti_fifo.analysis_export);
+            iagt.ap.connect(cov_sti_fifo.analysis_export);
             cov.imon_getp.connect(cov_sti_fifo.blocking_get_export);
         end
 
@@ -94,18 +94,18 @@ class FrameDataEnv #(
             return;
         end
 
-        i_agt.ap.connect(iagt_mdl_fifo.analysis_export);
+        iagt.ap.connect(iagt_mdl_fifo.analysis_export);
         mdl.imon_getp.connect(iagt_mdl_fifo.blocking_get_export);
 
-        i_agt.ap.connect(iagt_scb_fifo.analysis_export);
+        iagt.ap.connect(iagt_scb_fifo.analysis_export);
         scb.imon_getp.connect(iagt_scb_fifo.nonblocking_get_export);
 
         if (fault_inject_en) begin
-            o_agt.ap.connect(fi.imp);
+            oagt.ap.connect(fi.imp);
             fi.ap.connect(oagt_scb_fifo.analysis_export);
         end
         else begin
-            o_agt.ap.connect(oagt_scb_fifo.analysis_export);
+            oagt.ap.connect(oagt_scb_fifo.analysis_export);
         end
         scb.omon_getp.connect(oagt_scb_fifo.blocking_get_export);
 

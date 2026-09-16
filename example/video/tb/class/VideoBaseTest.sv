@@ -6,8 +6,8 @@
 //      Base video test. Obtains the VideoConfig from the TB, fills in the FrameConfig, frame data
 //      file, expected latency and driver activeness, distributes it to each environment, and starts
 //      the frame data sequence on the input sequencer.
-//      Environments are specialized on the local PIXEL_PER_CLOCK, which must match the video_tb
-//      parameter of the same name.
+//      Environments are specialized on the video_tb_pkg parameters, which the testbench uses
+//      as well, so there is nothing to keep in sync by hand.
 //
 //  Additional info
 //
@@ -19,8 +19,8 @@ class VideoBaseTest extends uvm_test;
 
     `uvm_component_utils(VideoBaseTest)
 
-    localparam DATA_WIDTH = 8;
-    localparam PIXEL_PER_CLOCK = 1;
+    //  DATA_WIDTH and PIXEL_PER_CLOCK are the video_tb_pkg parameters - the same
+    //  declaration the testbench is specialized on
 
     //  variable definition
     VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK) video_cfg;
@@ -68,7 +68,7 @@ class VideoBaseTest extends uvm_test;
 
         //  control sequence start
         seq = FrameDataBaseSeq #(DATA_WIDTH, PIXEL_PER_CLOCK)::type_id::create("seq");
-        seq.start(data_env.i_agt.sqr);
+        seq.start(data_env.iagt.sqr);
 
         //  delay before drop objection
         phase.phase_done.set_drain_time(this, 1000ns);

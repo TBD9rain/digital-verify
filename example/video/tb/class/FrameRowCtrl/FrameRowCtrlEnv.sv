@@ -22,7 +22,7 @@ class FrameRowCtrlEnv #(
 
     VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK) video_cfg;
 
-    FrameRowCtrlOutAgt #(DATA_WIDTH, PIXEL_PER_CLOCK) o_agt;
+    FrameRowCtrlOutAgt #(DATA_WIDTH, PIXEL_PER_CLOCK) oagt;
     FrameRowCtrlRefMdl #(DATA_WIDTH, PIXEL_PER_CLOCK) mdl;
     FrameRowCtrlScb scb;
 
@@ -43,8 +43,8 @@ class FrameRowCtrlEnv #(
         end
         scb_en = video_cfg.scb_en;
 
-        o_agt = FrameRowCtrlOutAgt #(DATA_WIDTH, PIXEL_PER_CLOCK)::type_id::create("o_agt", this);
-        uvm_config_db #(VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK))::set(this, "o_agt", "video_cfg", video_cfg);
+        oagt = FrameRowCtrlOutAgt #(DATA_WIDTH, PIXEL_PER_CLOCK)::type_id::create("oagt", this);
+        uvm_config_db #(VideoConfig #(DATA_WIDTH, PIXEL_PER_CLOCK))::set(this, "oagt", "video_cfg", video_cfg);
 
         if (!scb_en) begin
             return;
@@ -65,7 +65,7 @@ class FrameRowCtrlEnv #(
             return;
         end
 
-        o_agt.ap.connect(oagt_scb_fifo.analysis_export);
+        oagt.ap.connect(oagt_scb_fifo.analysis_export);
         scb.omon_getp.connect(oagt_scb_fifo.blocking_get_export);
 
         mdl.scb_putp.connect(mdl_scb_fifo.blocking_put_export);

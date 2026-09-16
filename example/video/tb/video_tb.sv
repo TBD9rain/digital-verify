@@ -20,9 +20,8 @@ module video_tb;
 
 parameter   CLK_HALF_PERIOD     = 10/2;
 
-parameter DATA_WIDTH = 8;
-
-parameter PIXEL_PER_CLOCK = 1;
+//  DATA_WIDTH and PIXEL_PER_CLOCK come from video_tb_pkg, imported below, so the
+//  testbench and the UVM tests are specialized on one declaration.
 
 
 //=====================

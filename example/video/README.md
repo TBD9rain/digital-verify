@@ -23,7 +23,6 @@ video/
         ├── VideoScbTest.sv       # Scoreboard self-check test (fault injection)
         ├── FrameData/            # Domain 1: pixel-data value + latency
         │   ├── FrameDataTxn.sv       # sequence_item (frame of pixels)
-        │   ├── FrameDataSqr.sv       # sequencer
         │   ├── FrameDataDrv.sv       # driver
         │   ├── FrameDataBaseSeq.sv   # sequence
         │   ├── FrameDataInMon.sv     # input monitor
@@ -51,10 +50,12 @@ The platform is organized so that shared infrastructure is defined once and each
 
 ### Shared infrastructure
 
-- **One virtual interface.** A single parameterized `interface` (`video_if #(DATA_WIDTH,
-  PIXEL_PER_CLOCK)`) carries the DUT IO, a clocking block, a free-running timestamp counter
-  (`clk_cnt`), and per-role modports (`drv_mp` for the driver, `mon_mp` for monitors). It is passed to
-  components as a virtual interface handle inside the config object.
+- **One virtual interface per clock domain.** The DUT has a single clock, so one parameterized
+  `interface` (`video_if #(DATA_WIDTH, PIXEL_PER_CLOCK)`) serves both verification domains: it
+  carries the DUT IO, a clocking block, a free-running timestamp counter (`clk_cnt`), and per-role
+  modports (`drv_mp` for the driver, `mon_mp` for monitors). It is passed to components as a virtual
+  interface handle inside the config object. A DUT spanning several *clock* domains would instead get
+  one `video_<domain>_if` per clock, with one virtual handle per domain in the config.
 - **Layered configuration.** A central config object (`VideoConfig`) bundles the virtual interface,
   a nested timing config (`FrameConfig`), the expected DUT latency, driver activeness, and the feature
   enables. The top module publishes it to `uvm_test_top` via `uvm_config_db`; the test re-publishes it
@@ -67,7 +68,9 @@ on whether the domain drives stimulus or only observes, it uses some or all of t
 
 - **sequence_item** — the transaction (e.g. a frame of pixels, or one row of control signals).
 - **sequence** — generates and sends transactions to the sequencer.
-- **sequencer** — arbitrates sequences onto the driver.
+- **sequencer** — arbitrates sequences onto the driver. It carries nothing but the transaction
+  type, so it is a `typedef uvm_sequencer #(.REQ (TXN)) SQR;` declared inside the agent rather than a
+  class of its own; the sequence reaches the config through `m_sequencer`.
 - **driver** — converts transactions into pin wiggles through the interface clocking block.
 - **monitor(s)** — sample the interface (input and/or output side) into transactions and broadcast
   them on an analysis port, timestamping each with `clk_cnt`.
@@ -159,3 +162,23 @@ flowchart TD
   that do not touch the packed-pixel width are narrower: `FrameDataTxn`, `FrameDataRefMdl`, and
   `FrameDataScbFI` take only `#(DATA_WIDTH)`, while `FrameRowCtrlTxn` and `FrameRowCtrlScb` are
   non-parameterized. The test's local `PIXEL_PER_CLOCK` must match the `video_tb` parameter.
+
+## Code conventions
+
+The platform follows the rules the generator applies to every file it writes:
+
+- **Transactions implement `do_*`**, not the `` `uvm_field_* `` registry: `do_copy`, `do_compare`,
+  `convert2string` and `do_print` are explicit. `do_compare` returns the aggregate of
+  `comparer.result`, hands only mismatching array elements to the comparer (a frame holds
+  millions of pixels), and leaves `timestamp` out — that is what the scoreboard's `latency_check`
+  is for. `convert2string` is the single source of the text form and `do_print` reuses it.
+- **Scoreboards compare through the transaction** — `exp.compare(obs)` — never field by field.
+- **Sequencers are type specializations** unless they must carry handles (see above).
+- **Class members are public**; no `protected` / `local`.
+- **4-state values are compared with `===` / `!==`** and X/Z is detected with `$isunknown()`.
+  `FrameRowCtrlOutMon` samples `vout_vsync` into `logic` and compares with `===`, so an unknown
+  cannot masquerade as a valid sync level.
+- **Shared parameters are declared once**, as `video_tb_pkg` parameters (`DATA_WIDTH`,
+  `PIXEL_PER_CLOCK`): the testbench sees them through its package import and the classes because
+  they live in the package. No macro and no duplicated literal.
+- **`iagt` / `oagt` / `imon` / `omon`** name components by the *DUT* port direction they sit on.
