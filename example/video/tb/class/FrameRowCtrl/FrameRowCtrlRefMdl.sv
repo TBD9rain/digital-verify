@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : RefMdl
-//  Version : 1.1.5
 //
 //  Description
 //      Reference model for the row timing.

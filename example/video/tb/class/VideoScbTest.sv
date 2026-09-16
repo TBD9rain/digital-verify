@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : VideoScbTest
-//  Version : 1.0.0
 //
 //  Description
 //      Scoreboard-verification test. Extends the base test and enables fault injection so the

@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : VideoConfig
-//  Version : 1.0.2
 //
 //  Description
 //      Central video configuration object.

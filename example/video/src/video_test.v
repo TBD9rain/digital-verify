@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : test
-//  Version : 1.0.1
 //
 //  Description
 //      Placeholder DUT: a one-clock passthrough of the video stream.

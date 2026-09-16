@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : InAgt
-//  Version : 1.0.3
 //
 //  Description
 //      Input agent. Activeness is taken from VideoConfig.video_drv_en.

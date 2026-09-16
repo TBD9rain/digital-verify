@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : video_tb_pkg
-//  Version : 1.0.8
 //
 //  Description
 //

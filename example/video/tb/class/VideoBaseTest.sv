@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : VideoTest
-//  Version : 1.2.0
 //
 //  Description
 //      Base video test. Obtains the VideoConfig from the TB, fills in the FrameConfig, frame data

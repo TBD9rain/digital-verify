@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : Cov
-//  Version : 1.0.0
 //
 //  Description
 //      Functional coverage collector for the input frame data stream.

@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : video_if
-//  Version : 1.0.2
 //
 //  Description
 //      Video interface parameterized by pixels-per-clock.

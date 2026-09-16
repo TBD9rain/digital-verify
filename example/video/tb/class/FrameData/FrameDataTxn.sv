@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : Txn
-//  Version : 1.0.1
 //
 //  Description
 //      video frame data transaction with video timing variables

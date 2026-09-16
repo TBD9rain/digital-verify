@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : OutAgt
-//  Version : 1.0.3
 //
 //  Description
 //      Output agent (monitor only). Distributes VideoConfig to its monitor.

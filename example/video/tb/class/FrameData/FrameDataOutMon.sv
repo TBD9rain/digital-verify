@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : OutMon
-//  Version : 1.0.5
 //
 //  Description
 //      Samples the output video stream, PIXEL_PER_CLOCK pixels per active clock.

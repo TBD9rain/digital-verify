@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : ScbFI
-//  Version : 1.0.0
 //
 //  Description
 //      Scoreboard fault injector. Sits between the output monitor and the scoreboard: it copies the

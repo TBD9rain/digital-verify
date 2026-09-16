@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : Seq
-//  Version : 1.0.7
 //
 //  Description
 //      Sends a color-bar frame followed by a frame read from a binary file.

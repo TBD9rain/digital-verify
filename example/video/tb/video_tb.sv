@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : video_tb
-//  Version : 1.2.0
 //
 //  Description
 //

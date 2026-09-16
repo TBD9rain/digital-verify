@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : RefMdl
-//  Version : 1.0.1
 //
 //  Description
 //

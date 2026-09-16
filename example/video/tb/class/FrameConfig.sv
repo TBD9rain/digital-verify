@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : FrameConfig
-//  Version : 1.0.0
 //
 //  Description
 //      Video frame timing configuration.

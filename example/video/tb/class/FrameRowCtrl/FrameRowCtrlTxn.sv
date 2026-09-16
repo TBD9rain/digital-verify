@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : Txn
-//  Version : 1.1.1
 //
 //  Description
 //      video format transaction for timing monitor

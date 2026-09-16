@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : Mon
-//  Version : 1.1.7
 //
 //  Description
 //      Monitors the row timing (de / hsync / vsync) on the DUT output.

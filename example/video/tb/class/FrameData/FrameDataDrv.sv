@@ -1,8 +1,6 @@
 //==================================================================================================
 //
 //  Project : Video Verification Platform
-//  Title   : Drv
-//  Version : 1.0.5
 //
 //  Description
 //      Drives the video stream, PIXEL_PER_CLOCK pixels per clock.
