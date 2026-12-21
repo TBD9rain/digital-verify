@@ -43,6 +43,33 @@ video/
             └── FrameRowCtrlEnv.sv    # environment
 ```
 
+The build area sits beside them:
+
+```text
+video/
+└── sim/
+    ├── sim.py                    # QuestaSim flow: init, compile, optimize, run, coverage
+    ├── src_filelist.txt          # RTL sources
+    ├── tb_file_list.txt          # interface -> package -> testbench
+    └── data.bin                  # frame the sequence reads
+```
+
+## Running the simulation
+
+`sim.py` runs from `sim/`; the paths in both file lists are relative to it.
+
+```bash
+python sim.py all --test VideoBaseTest
+python sim.py all --test VideoScbTest --allow-uvm-errors
+python sim.py clean
+```
+
+`VideoScbTest` injects faults on purpose, so it is expected to report `UVM_ERROR`:
+`--allow-uvm-errors` inverts the verdict for it, and without the option the run is reported as
+failed. Set `DEFAULT_QUESTA_HOME` in the script, or pass `--questa-home`, to point at the local
+QuestaSim installation. `--debug 1` records waves and `--debug 2` opens Visualizer live;
+`python sim.py --help` lists the rest.
+
 ## Architecture
 
 The platform is organized so that shared infrastructure is defined once and each verification

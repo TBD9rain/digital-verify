@@ -15,3 +15,9 @@ message_printed.log
 certe_dump.xml
 
 
+cov_db/
+cov_rpt_html/
+sum.ucdb
+questa.ini
+reload.do
+__pycache__/
