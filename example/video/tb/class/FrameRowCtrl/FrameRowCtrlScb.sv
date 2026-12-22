@@ -95,6 +95,8 @@ class FrameRowCtrlScb extends uvm_scoreboard;
     endfunction
 
     //  a scoreboard that compared nothing has checked nothing
+    //  no leftover check here: the reference model is free-running, so expected rows are
+    //  always waiting when the test ends
     function void check_phase(uvm_phase phase);
         super.check_phase(phase);
         if (cmp_cnt == 0) begin

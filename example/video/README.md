@@ -69,7 +69,8 @@ python sim.py regress --stage cov --seeds 5
 - **smoke** runs `VideoSmokeTest`: scoreboards and coverage off, passing only if every monitor
   observed traffic.
 - **check** runs `VideoBaseTest` and `VideoScbTest` over random seeds. `VideoScbTest` injects
-  faults on purpose, so `regress.txt` marks it `allow-uvm-errors`, which inverts its verdict.
+  faults on purpose, so `regress.txt` marks it `allow-uvm-errors=FrameDataScb`: it passes only if
+  errors were reported, all of them by that scoreboard.
 - **cov** reruns `VideoBaseTest` with coverage on and merges the passing runs into `sum.ucdb`
   and an HTML report in `cov_rpt_html/`.
 

@@ -98,10 +98,4 @@ class VideoBaseTest extends uvm_test;
             $write("\n");
         end
     endfunction
-
-    virtual function void final_phase (uvm_phase phase);
-        super.final_phase(phase);
-
-        $stop(2);
-    endfunction
 endclass

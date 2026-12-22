@@ -119,11 +119,31 @@ class FrameDataScb #(
         end
     endfunction
 
-    //  a scoreboard that compared nothing has checked nothing
+    //  a scoreboard that compared nothing has checked nothing, and a transaction still
+    //  waiting here is an output the DUT never produced
     function void check_phase(uvm_phase phase);
+        ITXN itxn;
+        OTXN otxn;
+        int unsigned sti_left;
+        int unsigned exp_left;
+
         super.check_phase(phase);
         if (cmp_cnt == 0) begin
             `uvm_error("FrameDataScb", "no transaction compared during the test.")
+        end
+
+        //  the stimulus count is the exact one: the expected FIFO is bounded, so the model may
+        //  still be holding transactions back
+        while (imon_getp.try_get(itxn)) begin
+            sti_left++;
+        end
+        while (mdl_getp.try_get(otxn)) begin
+            exp_left++;
+        end
+        if (sti_left != 0 || exp_left != 0) begin
+            `uvm_error("FrameDataScb", $sformatf(
+                "DUT output missing: %0d stimulus and %0d expected transactions left unchecked.",
+                sti_left, exp_left))
         end
     endfunction
 endclass

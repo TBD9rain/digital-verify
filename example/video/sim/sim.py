@@ -9,8 +9,9 @@
 #   Additional info
 #       Subcommands map one-to-one onto the former make targets; options replace the make
 #       variables (--test, --seed, --debug, --cov, --on-stop, --sim-time, extra tool args).
-#       Exit code reflects the UVM report: a run with UVM_ERROR/UVM_FATAL fails unless
-#       --allow-uvm-errors is given (for tests that expect injected faults).
+#       Exit code is the verdict: a run fails on any UVM_ERROR/UVM_FATAL, on a simulator error
+#       outside UVM, or when it never reached the UVM report summary. --allow-uvm-errors names
+#       the report IDs a fault-injection test must raise errors under.
 #
 #   Author  : TBD9rain
 #
@@ -216,6 +217,20 @@ def run_do_script(args, until_end):
 
 SUMMARY_RE = re.compile(r"^(UVM_ERROR|UVM_FATAL)\s*:\s*(\d+)\s*$")
 MESSAGE_RE = re.compile(r"\b(UVM_ERROR|UVM_FATAL)\b")
+#  printed once the UVM phases are over, by a normal end and by a UVM_FATAL alike
+FINISHED_RE = re.compile(r"^--- UVM Report Summary ---")
+#  raised outside UVM: $error, $fatal, a failed assertion, a design that did not load
+TOOL_ERROR_RE = re.compile(r"^\*\* (Error|Fatal)\b")
+#  "UVM_ERROR <file>(<line>) @ <time>: <component> [<ID>] <message>"
+ERROR_ID_RE = re.compile(r"^UVM_ERROR\b.*? @ .*? \[([^\]]+)\] (.*)$")
+#  the non-empty checks of the monitors and scoreboards
+EMPTY_RUN_RE = re.compile(r"^no transaction (observed|compared) during the test")
+
+
+def log_lines(log_path):
+    """The log's lines without the transcript prefix '# '."""
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    return [raw.lstrip("# ").rstrip() for raw in text.splitlines()]
 
 
 def uvm_severity_counts(log_path):
@@ -226,8 +241,7 @@ def uvm_severity_counts(log_path):
 
     summary_found = False
     messages = {"UVM_ERROR": 0, "UVM_FATAL": 0}
-    for raw in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = raw.lstrip("# ").rstrip()
+    for line in log_lines(log_path):
         match = SUMMARY_RE.match(line)
         if match:
             summary_found = True
@@ -240,27 +254,50 @@ def uvm_severity_counts(log_path):
     return counts if summary_found else messages
 
 
-def judge(log, allow_uvm_errors):
-    """Return (passed, errors, fatals, verdict) for one finished run."""
+def judge(log, exit_code, expected_ids):
+    """Return (passed, errors, fatals, verdict) for one run.
+
+    A run passes only when vsim exited cleanly, UVM reached its report summary, nothing
+    failed outside UVM, and the UVM errors are as expected: none, or, with expected_ids,
+    at least one and all of them reported under those IDs.
+    """
     counts = uvm_severity_counts(SIM_DIR / log)
     if counts is None:
         return False, None, None, f"{log} not found; cannot judge the run"
 
     errors, fatals = counts["UVM_ERROR"], counts["UVM_FATAL"]
-    if allow_uvm_errors:
-        if fatals:
-            return False, errors, fatals, "FAILED: UVM_FATAL is never allowed"
-        if not errors:
-            return False, errors, fatals, "FAILED: errors were expected but none were reported"
-        return True, errors, fatals, "PASSED: expected errors were reported"
-    if errors or fatals:
-        return False, errors, fatals, "FAILED"
-    return True, errors, fatals, "PASSED"
+
+    def fail(reason):
+        return False, errors, fatals, f"FAILED: {reason}"
+
+    lines = log_lines(SIM_DIR / log)
+    tool_error = next((line for line in lines if TOOL_ERROR_RE.match(line)), None)
+    if tool_error:
+        return fail(f"simulator error: {tool_error}")
+    if fatals:
+        return fail("UVM_FATAL was reported")
+    if not any(FINISHED_RE.match(line) for line in lines):
+        return fail("no UVM report summary, so the test did not run to its end")
+    if exit_code != 0:
+        return fail(f"vsim exited with code {exit_code}")
+
+    if not expected_ids:
+        return fail("UVM_ERROR was reported") if errors else (True, errors, fatals, "PASSED")
+
+    found = [m.groups() for m in map(ERROR_ID_RE.match, lines) if m]
+    if any(EMPTY_RUN_RE.match(message) for _, message in found):
+        return fail("a monitor or scoreboard saw no transaction")
+    unexpected = sorted({i for i, _ in found} - set(expected_ids))
+    if unexpected:
+        return fail("UVM_ERROR from an unexpected ID: " + ", ".join(unexpected))
+    if not found:
+        return fail("errors were expected but none were reported")
+    return True, errors, fatals, "PASSED: expected errors were reported"
 
 
-def report_simulation(args):
+def report_simulation(args, exit_code):
     """Print the UVM outcome and return the process exit code."""
-    passed, errors, fatals, verdict = judge(args.log, args.allow_uvm_errors)
+    passed, errors, fatals, verdict = judge(args.log, exit_code, args.allow_uvm_errors)
     if errors is not None:
         print(f"[sim.py: report] UVM_ERROR: {errors}, UVM_FATAL: {fatals} (see {args.log})")
     print(f"[sim.py: report] {verdict}")
@@ -314,26 +351,31 @@ def cmd_reload_do(args):
 
 
 def simulate(args, until_end=True, quiet=False):
-    """Run vsim once with the current options; the log and coverage file follow args."""
+    """Run vsim once with the current options and return its exit code.
+
+    The log and coverage file follow args.
+    """
     if args.cov:
         (SIM_DIR / COV_DIR).mkdir(exist_ok=True)
     (SIM_DIR / args.log).parent.mkdir(parents=True, exist_ok=True)
+    #  a vsim that never starts must not be judged on the previous run's log
+    (SIM_DIR / args.log).unlink(missing_ok=True)
     label = "run-all" if until_end else "run-time"
-    run_tool(label, ["vsim"] + vsim_base_argv(args) + ["-do", run_do_script(args, until_end)],
-             check=False, no_stdin=(args.debug != 2), quiet=quiet)
+    argv = ["vsim"] + vsim_base_argv(args) + ["-do", run_do_script(args, until_end)]
+    return run_tool(label, argv, check=False, no_stdin=(args.debug != 2), quiet=quiet)
 
 
 def cmd_run(args):
     cmd_reload_do(args)
     until_end = not args.timed
-    simulate(args, until_end)
+    exit_code = simulate(args, until_end)
     if not until_end:
         #  a partial run says nothing about pass or fail
         counts = uvm_severity_counts(SIM_DIR / args.log) or {}
         print(f"[sim.py: report] partial run, UVM_ERROR: {counts.get('UVM_ERROR', '?')}, "
               f"UVM_FATAL: {counts.get('UVM_FATAL', '?')} (see {args.log})")
         return 0
-    return report_simulation(args)
+    return report_simulation(args, exit_code)
 
 
 def cmd_all(args):
@@ -374,18 +416,25 @@ def cmd_visualizer(args):
 
 
 def read_regress_list(path):
-    """Parse the test list: one '<test> <stage>[,<stage>...] [allow-uvm-errors]' per line."""
+    """Parse the test list, one test per line:
+
+        <test> <stage>[,<stage>...] [allow-uvm-errors=<ID>[,<ID>...]]
+    """
+    option = "allow-uvm-errors="
     entries = []
     for n, raw in enumerate((SIM_DIR / path).read_text(encoding="utf-8").splitlines(), 1):
         fields = raw.split("#", 1)[0].split()
         if not fields:
             continue
         if len(fields) < 2:
-            sys.exit(f"[sim.py: regress] {path}:{n}: expected '<test> <stages> [allow-uvm-errors]'")
+            sys.exit(f"[sim.py: regress] {path}:{n}: expected '<test> <stages> [{option}<ID>]'")
         test, stages, opts = fields[0], fields[1].split(","), fields[2:]
-        if any(s not in STAGES for s in stages) or any(o != "allow-uvm-errors" for o in opts):
+        if any(s not in STAGES for s in stages) or any(not o.startswith(option) for o in opts):
             sys.exit(f"[sim.py: regress] {path}:{n}: unknown stage or option in {raw.strip()!r}")
-        entries.append((test, stages, "allow-uvm-errors" in opts))
+        expected_ids = [i for o in opts for i in o[len(option):].split(",") if i]
+        if opts and not expected_ids:
+            sys.exit(f"[sim.py: regress] {path}:{n}: {option} needs at least one report ID")
+        entries.append((test, stages, expected_ids))
     return entries
 
 
@@ -421,8 +470,8 @@ def cmd_regress(args):
             args.seed = str(rng.randrange(1, 2**31))
             args.log = f"{LOG_DIR}/{args.stage}/{run_name(args)}.log"
             print(f"[sim.py: regress] {args.stage}: {test} seed {args.seed}", flush=True)
-            simulate(args, quiet=True)
-            passed, errors, fatals, verdict = judge(args.log, allow)
+            exit_code = simulate(args, quiet=True)
+            passed, errors, fatals, verdict = judge(args.log, exit_code, allow)
             print(f"[sim.py: regress]   {verdict}", flush=True)
             rows.append((test, args.seed, passed, errors, fatals, args.log))
 
@@ -521,8 +570,9 @@ def parse_args(argv):
     parser.add_argument("--sim-time", default="0", help="run length for --timed")
     parser.add_argument("--timed", action="store_true",
                         help="run for --sim-time instead of to the end")
-    parser.add_argument("--allow-uvm-errors", action="store_true",
-                        help="a run is expected to report UVM_ERROR (fault-injection tests)")
+    parser.add_argument("--allow-uvm-errors", default="", metavar="ID[,ID...]",
+                        help="the run must report UVM_ERROR, and only under these report IDs "
+                             "(fault-injection tests)")
     parser.add_argument("--questa-home", default=DEFAULT_QUESTA_HOME,
                         help="QuestaSim installation directory")
     parser.add_argument("--pmi-lib", default=DEFAULT_PMI_LIB,
@@ -541,6 +591,7 @@ def parse_args(argv):
     args = parser.parse_args(argv)
     args.vopt_args = args.vopt_args.split()
     args.vsim_args = args.vsim_args.split()
+    args.allow_uvm_errors = [i for i in args.allow_uvm_errors.split(",") if i]
     args.log = SIM_LOG
     return args
 

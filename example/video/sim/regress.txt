@@ -1,4 +1,4 @@
 # test              stages        options
 VideoSmokeTest      smoke
 VideoBaseTest       check,cov
-VideoScbTest        check         allow-uvm-errors
+VideoScbTest        check         allow-uvm-errors=FrameDataScb
