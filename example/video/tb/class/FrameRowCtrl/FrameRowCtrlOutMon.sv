@@ -27,6 +27,9 @@ class FrameRowCtrlOutMon #(
 
     uvm_analysis_port #(TXN) ap;
 
+    //  transactions published on ap
+    int unsigned txn_cnt = 0;
+
     function new(string name="FrameRowCtrlOutMon", uvm_component parent=null);
         super.new(name, parent);
     endfunction
@@ -58,6 +61,7 @@ class FrameRowCtrlOutMon #(
         forever begin
             sample_txn(txn);
             ap.write(txn);
+            txn_cnt++;
         end
     endtask
 
@@ -79,4 +83,12 @@ class FrameRowCtrlOutMon #(
             @(posedge vif.clk);
         end
     endtask
+
+    //  a run that never observed a transaction is not a pass, whatever else it reports
+    function void check_phase(uvm_phase phase);
+        super.check_phase(phase);
+        if (txn_cnt == 0) begin
+            `uvm_error("FrameRowCtrlOutMon", "no transaction observed during the test.")
+        end
+    endfunction
 endclass

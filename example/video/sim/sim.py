@@ -21,6 +21,7 @@
 
 import argparse
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -49,7 +50,19 @@ DEFAULT_PMI_LIB = ""
 UVM_VERSION = "uvm-1.2"
 SUPPRESS = "223"
 
-CLEAN_DIRS = ["work", ".visualizer", "cov_rpt_html", "cov_db", "__pycache__"]
+#  Regression: the test list, and the UVM global timeout every regression run gets so
+#  a hung test fails instead of stalling the whole regression. Give it with a unit;
+#  it is converted to SIM_RESOLUTION steps, which is what +UVM_TIMEOUT counts in.
+#  Size it well above the longest test.
+REGRESS_LIST = "regress.txt"
+REGRESS_UVM_TIMEOUT = "1ms"
+SIM_RESOLUTION = "1ps"
+STAGES = ("smoke", "check", "cov")
+
+LOG_DIR = "logs"
+COV_DIR = "cov"
+
+CLEAN_DIRS = ["work", ".visualizer", "cov_rpt_html", LOG_DIR, COV_DIR, "__pycache__"]
 CLEAN_FILES = [
     "modelsim.ini", "questa.ini", "design.bin", SIM_LOG, "qwave.db", "reload.do",
     "sum.ucdb", "transcript", "visualizer.log", "tr_db.log", "sysinfo.log",
@@ -70,13 +83,16 @@ def tool_path(name):
     return resolved
 
 
-def run_tool(label, argv, check=True, no_stdin=False):
+def run_tool(label, argv, check=True, no_stdin=False, quiet=False):
     """Run one tool, echoing the command the way the Makefile echoed its target."""
-    print(f"[sim.py: {label}] {' '.join(argv)}", flush=True)
+    if not quiet:
+        print(f"[sim.py: {label}] {' '.join(argv)}", flush=True)
     #  A batch vsim drops to its prompt on $stop; without a stdin it reads EOF there
     #  and quits, instead of waiting for a console that a script run does not have.
     stdin = subprocess.DEVNULL if no_stdin else None
-    result = subprocess.run([tool_path(argv[0])] + argv[1:], cwd=SIM_DIR, stdin=stdin)
+    out = subprocess.DEVNULL if quiet else None
+    result = subprocess.run([tool_path(argv[0])] + argv[1:], cwd=SIM_DIR, stdin=stdin,
+                            stdout=out, stderr=out)
     if check and result.returncode != 0:
         sys.exit(f"[sim.py: {label}] failed with exit code {result.returncode}")
     return result.returncode
@@ -140,20 +156,51 @@ def vsim_base_argv(args):
         "-lib", "work", "-L", UVM_VERSION, "-sv_lib", paths["dpi"],
     ]
     if args.cov:
-        argv += ["-coverage", "-coverstore", "cov_db"]
+        argv += ["-coverage"]
     argv += [
-        f"+UVM_TESTNAME={args.test}", "-uvmtestname",
+        f"+UVM_TESTNAME={args.test}",
         "-sv_seed", str(args.seed),
         "-onfinish", args.on_stop,
-    ] + args.vsim_args + [
-        "-suppress", SUPPRESS, OPT_DESIGN, "-t", "1ps", "-l", SIM_LOG,
+    ]
+    if args.uvm_timeout:
+        #  ",NO": a test's own set_timeout() cannot lift it
+        argv += [f"+UVM_TIMEOUT={sim_steps(args.uvm_timeout)},NO"]
+    argv += args.vsim_args + [
+        "-suppress", SUPPRESS, OPT_DESIGN, "-t", SIM_RESOLUTION, "-l", args.log,
     ]
     return argv
+
+
+TIME_UNITS = {"fs": 1e-15, "ps": 1e-12, "ns": 1e-9, "us": 1e-6, "ms": 1e-3, "s": 1.0}
+
+
+def sim_steps(value):
+    """'1ms' -> simulator steps at SIM_RESOLUTION; a bare number is taken as steps."""
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([a-z]*)\s*", value)
+    r = re.fullmatch(r"(\d+)([a-z]+)", SIM_RESOLUTION)
+    if not m or (m.group(2) and m.group(2) not in TIME_UNITS):
+        sys.exit(f"[sim.py] cannot read time value {value!r}; use e.g. 500us or 2ms")
+    if not m.group(2):
+        return m.group(1)
+    step = int(r.group(1)) * TIME_UNITS[r.group(2)]
+    return str(round(float(m.group(1)) * TIME_UNITS[m.group(2)] / step))
+
+
+def run_name(args):
+    """Test and seed: names the run's log and coverage file, so runs never collide."""
+    return f"{args.test}_{args.seed}"
+
+
+def cov_file(args):
+    return f"{COV_DIR}/{run_name(args)}.ucdb"
 
 
 def run_do_script(args, until_end):
     """Tcl fed to vsim -do, matching the Makefile's RUN_ALL_DO / RUN_TIME_DO."""
     lines = ["set UserTimeUnit ns;"]
+    if args.cov:
+        #  -onexit: saved on $stop, $finish and on the EOF quit alike
+        lines.append(f"coverage save -onexit {cov_file(args)};")
     if args.debug == 2:
         lines.append("if {[file exists wave.do]} {do wave.do};")
     if until_end:
@@ -193,31 +240,31 @@ def uvm_severity_counts(log_path):
     return counts if summary_found else messages
 
 
-def report_simulation(args):
-    """Print the UVM outcome and return the process exit code."""
-    counts = uvm_severity_counts(SIM_DIR / SIM_LOG)
+def judge(log, allow_uvm_errors):
+    """Return (passed, errors, fatals, verdict) for one finished run."""
+    counts = uvm_severity_counts(SIM_DIR / log)
     if counts is None:
-        print(f"[sim.py: report] {SIM_LOG} not found; cannot judge the run")
-        return 1
+        return False, None, None, f"{log} not found; cannot judge the run"
 
     errors, fatals = counts["UVM_ERROR"], counts["UVM_FATAL"]
-    print(f"[sim.py: report] UVM_ERROR: {errors}, UVM_FATAL: {fatals} (see {SIM_LOG})")
-
-    if args.allow_uvm_errors:
+    if allow_uvm_errors:
         if fatals:
-            print("[sim.py: report] FAILED: UVM_FATAL is never allowed")
-            return 1
+            return False, errors, fatals, "FAILED: UVM_FATAL is never allowed"
         if not errors:
-            print("[sim.py: report] FAILED: errors were expected but none were reported")
-            return 1
-        print("[sim.py: report] PASSED: expected errors were reported")
-        return 0
-
+            return False, errors, fatals, "FAILED: errors were expected but none were reported"
+        return True, errors, fatals, "PASSED: expected errors were reported"
     if errors or fatals:
-        print("[sim.py: report] FAILED")
-        return 1
-    print("[sim.py: report] PASSED")
-    return 0
+        return False, errors, fatals, "FAILED"
+    return True, errors, fatals, "PASSED"
+
+
+def report_simulation(args):
+    """Print the UVM outcome and return the process exit code."""
+    passed, errors, fatals, verdict = judge(args.log, args.allow_uvm_errors)
+    if errors is not None:
+        print(f"[sim.py: report] UVM_ERROR: {errors}, UVM_FATAL: {fatals} (see {args.log})")
+    print(f"[sim.py: report] {verdict}")
+    return 0 if passed else 1
 
 
 #  ---------------------------------------------------------------------------
@@ -266,17 +313,25 @@ def cmd_reload_do(args):
     return 0
 
 
+def simulate(args, until_end=True, quiet=False):
+    """Run vsim once with the current options; the log and coverage file follow args."""
+    if args.cov:
+        (SIM_DIR / COV_DIR).mkdir(exist_ok=True)
+    (SIM_DIR / args.log).parent.mkdir(parents=True, exist_ok=True)
+    label = "run-all" if until_end else "run-time"
+    run_tool(label, ["vsim"] + vsim_base_argv(args) + ["-do", run_do_script(args, until_end)],
+             check=False, no_stdin=(args.debug != 2), quiet=quiet)
+
+
 def cmd_run(args):
     cmd_reload_do(args)
     until_end = not args.timed
-    label = "run-all" if until_end else "run-time"
-    run_tool(label, ["vsim"] + vsim_base_argv(args) + ["-do", run_do_script(args, until_end)],
-             check=False, no_stdin=(args.debug != 2))
+    simulate(args, until_end)
     if not until_end:
         #  a partial run says nothing about pass or fail
-        counts = uvm_severity_counts(SIM_DIR / SIM_LOG) or {}
+        counts = uvm_severity_counts(SIM_DIR / args.log) or {}
         print(f"[sim.py: report] partial run, UVM_ERROR: {counts.get('UVM_ERROR', '?')}, "
-              f"UVM_FATAL: {counts.get('UVM_FATAL', '?')} (see {SIM_LOG})")
+              f"UVM_FATAL: {counts.get('UVM_FATAL', '?')} (see {args.log})")
         return 0
     return report_simulation(args)
 
@@ -288,8 +343,14 @@ def cmd_all(args):
     return cmd_run(args)
 
 
-def cmd_cov_merge(args):
-    run_tool("cov-merge", ["vcover", "merge", "-out", "sum.ucdb", "cov_db"])
+def cmd_cov_merge(args, ucdbs=None):
+    """Merge saved coverage into sum.ucdb: the given runs, or every run in cov/."""
+    if ucdbs is None:
+        ucdbs = sorted(str(f.relative_to(SIM_DIR).as_posix())
+                       for f in (SIM_DIR / COV_DIR).glob("*.ucdb"))
+    if not ucdbs:
+        sys.exit("[sim.py: cov-merge] no coverage to merge; run with --cov 1 first")
+    run_tool("cov-merge", ["vcover", "merge", "-out", "sum.ucdb"] + ucdbs)
     return 0
 
 
@@ -310,6 +371,87 @@ def cmd_visualizer(args):
     subprocess.Popen([tool_path(argv[0])] + argv[1:], cwd=SIM_DIR, creationflags=flags)
     print("[sim.py: visualizer] launched in a new window, please wait for it to load...")
     return 0
+
+
+def read_regress_list(path):
+    """Parse the test list: one '<test> <stage>[,<stage>...] [allow-uvm-errors]' per line."""
+    entries = []
+    for n, raw in enumerate((SIM_DIR / path).read_text(encoding="utf-8").splitlines(), 1):
+        fields = raw.split("#", 1)[0].split()
+        if not fields:
+            continue
+        if len(fields) < 2:
+            sys.exit(f"[sim.py: regress] {path}:{n}: expected '<test> <stages> [allow-uvm-errors]'")
+        test, stages, opts = fields[0], fields[1].split(","), fields[2:]
+        if any(s not in STAGES for s in stages) or any(o != "allow-uvm-errors" for o in opts):
+            sys.exit(f"[sim.py: regress] {path}:{n}: unknown stage or option in {raw.strip()!r}")
+        entries.append((test, stages, "allow-uvm-errors" in opts))
+    return entries
+
+
+def cmd_regress(args):
+    """Build once, run every test tagged for --stage over --seeds random seeds, summarize."""
+    if args.stage is None:
+        sys.exit("[sim.py: regress] --stage is required: " + ", ".join(STAGES))
+    entries = [e for e in read_regress_list(args.list) if args.stage in e[1]]
+    if not entries:
+        sys.exit(f"[sim.py: regress] no test in {args.list} is tagged '{args.stage}'")
+
+    #  only the coverage stage pays for coverage instrumentation
+    args.cov = 1 if args.stage == "cov" else 0
+    if not args.uvm_timeout:
+        args.uvm_timeout = REGRESS_UVM_TIMEOUT
+    cmd_init(args)
+    cmd_compile(args)
+    cmd_optimize(args)
+
+    stage_dir = SIM_DIR / LOG_DIR / args.stage
+    if stage_dir.exists():
+        shutil.rmtree(stage_dir)
+    if args.stage == "cov" and (SIM_DIR / COV_DIR).exists():
+        shutil.rmtree(SIM_DIR / COV_DIR)
+
+    #  random seeds, recorded in every log name and in the summary for replay with
+    #  'run --test <test> --seed <seed>'
+    rng = random.SystemRandom()
+    rows = []
+    for test, _, allow in entries:
+        for _ in range(args.seeds):
+            args.test, args.allow_uvm_errors = test, allow
+            args.seed = str(rng.randrange(1, 2**31))
+            args.log = f"{LOG_DIR}/{args.stage}/{run_name(args)}.log"
+            print(f"[sim.py: regress] {args.stage}: {test} seed {args.seed}", flush=True)
+            simulate(args, quiet=True)
+            passed, errors, fatals, verdict = judge(args.log, allow)
+            print(f"[sim.py: regress]   {verdict}", flush=True)
+            rows.append((test, args.seed, passed, errors, fatals, args.log))
+
+    width = max(len(r[0]) for r in rows)
+    lines = [f"stage {args.stage}",
+             f"{'test':<{width}}  {'seed':>10}  result  errors  fatals  log"]
+    for test, seed, passed, errors, fatals, log in rows:
+        lines.append(f"{test:<{width}}  {seed:>10}  {'PASS' if passed else 'FAIL':<6}  "
+                     f"{str(errors):>6}  {str(fatals):>6}  {log}")
+    failed = sum(1 for r in rows if not r[2])
+    lines.append(f"{len(rows) - failed} of {len(rows)} runs passed")
+    summary = "\n".join(lines)
+    print(summary)
+    (stage_dir / "summary.txt").write_text(summary + "\n", encoding="utf-8")
+
+    if args.stage == "cov":
+        #  coverage counts only from runs that passed
+        ucdbs = [f"{COV_DIR}/{test}_{seed}.ucdb" for test, seed, passed, *_ in rows if passed]
+        missing = [u for u in ucdbs if not (SIM_DIR / u).exists()]
+        if missing:
+            print("[sim.py: regress] passing runs saved no coverage: " + ", ".join(missing))
+        ucdbs = [u for u in ucdbs if u not in missing]
+        if ucdbs:
+            cmd_cov_merge(args, ucdbs)
+            run_tool("cov-report", ["vcover", "report", "-details", "-html",
+                                    "-output", "cov_rpt_html", "sum.ucdb"])
+        if failed:
+            print(f"[sim.py: regress] coverage of {failed} failing run(s) left out of sum.ucdb")
+    return 1 if failed else 0
 
 
 def cmd_clean(args):
@@ -341,6 +483,7 @@ COMMANDS = {
     "cov-merge": cmd_cov_merge,
     "cov-report": cmd_cov_report,
     "visualizer": cmd_visualizer,
+    "regress": cmd_regress,
     "clean": cmd_clean,
 }
 
@@ -361,6 +504,8 @@ def parse_args(argv):
             "  cov-merge   merge the coverage DB into sum.ucdb\n"
             "  cov-report  generate the HTML coverage report\n"
             "  visualizer  launch Visualizer on qwave.db\n"
+            "  regress     run the tests tagged --stage (smoke, check, cov) in the test\n"
+            "              list over --seeds random seeds; logs/<stage>/summary.txt\n"
             "  clean       remove generated simulation data\n"
         ),
     )
@@ -383,12 +528,20 @@ def parse_args(argv):
     parser.add_argument("--pmi-lib", default=DEFAULT_PMI_LIB,
                         help="vendor simulation library to search for undefined RTL modules "
                              "(Lattice PMI); empty disables the search")
+    parser.add_argument("--uvm-timeout", default="",
+                        help="UVM global timeout with a unit, e.g. 500us; regress "
+                             "defaults to " + REGRESS_UVM_TIMEOUT)
+    parser.add_argument("--stage", choices=STAGES, help="regress: which tagged tests to run")
+    parser.add_argument("--list", default=REGRESS_LIST, help="regress: the test list")
+    parser.add_argument("--seeds", type=int, default=1,
+                        help="regress: random seeds per test")
     parser.add_argument("--vopt-args", default="", help="extra vopt options")
     parser.add_argument("--vsim-args", default="", help="extra vsim options")
 
     args = parser.parse_args(argv)
     args.vopt_args = args.vopt_args.split()
     args.vsim_args = args.vsim_args.split()
+    args.log = SIM_LOG
     return args
 
 

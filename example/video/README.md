@@ -48,7 +48,8 @@ The build area sits beside them:
 ```text
 video/
 └── sim/
-    ├── sim.py                    # QuestaSim flow: init, compile, optimize, run, coverage
+    ├── sim.py                    # QuestaSim flow: build, run, regress, coverage
+    ├── regress.txt               # tests tagged with the stages they run in
     ├── src_filelist.txt          # RTL sources
     ├── tb_file_list.txt          # interface -> package -> testbench
     └── data.bin                  # frame the sequence reads
@@ -56,19 +57,27 @@ video/
 
 ## Running the simulation
 
-`sim.py` runs from `sim/`; the paths in both file lists are relative to it.
+`sim.py` runs from `sim/`; the paths in both file lists are relative to it. The platform is
+brought up in three stages, each gated on the one before:
 
 ```bash
-python sim.py all --test VideoBaseTest
-python sim.py all --test VideoScbTest --allow-uvm-errors
-python sim.py clean
+python sim.py regress --stage smoke
+python sim.py regress --stage check --seeds 5
+python sim.py regress --stage cov --seeds 5
 ```
 
-`VideoScbTest` injects faults on purpose, so it is expected to report `UVM_ERROR`:
-`--allow-uvm-errors` inverts the verdict for it, and without the option the run is reported as
-failed. Set `DEFAULT_QUESTA_HOME` in the script, or pass `--questa-home`, to point at the local
-QuestaSim installation. `--debug 1` records waves and `--debug 2` opens Visualizer live;
-`python sim.py --help` lists the rest.
+- **smoke** runs `VideoSmokeTest`: scoreboards and coverage off, passing only if every monitor
+  observed traffic.
+- **check** runs `VideoBaseTest` and `VideoScbTest` over random seeds. `VideoScbTest` injects
+  faults on purpose, so `regress.txt` marks it `allow-uvm-errors`, which inverts its verdict.
+- **cov** reruns `VideoBaseTest` with coverage on and merges the passing runs into `sum.ucdb`
+  and an HTML report in `cov_rpt_html/`.
+
+Each run's log is `logs/<stage>/<test>_<seed>.log` and each stage writes `logs/<stage>/summary.txt`.
+A failing seed is replayed with `python sim.py run --test <test> --seed <seed> --debug 1`, which
+records waves; `--debug 2` opens Visualizer live. Set `DEFAULT_QUESTA_HOME` in the script, or pass
+`--questa-home`, to point at the local QuestaSim installation; `python sim.py --help` lists the
+rest.
 
 ## Architecture
 

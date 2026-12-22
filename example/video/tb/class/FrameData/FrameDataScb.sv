@@ -17,6 +17,9 @@ class FrameDataScb #(
 
     `uvm_component_param_utils(FrameDataScb #(DATA_WIDTH, PIXEL_PER_CLOCK))
 
+    //  transactions compared by value_check
+    int unsigned cmp_cnt = 0;
+
     //  variable definition
     typedef FrameDataTxn #(DATA_WIDTH) ITXN;
     typedef FrameDataTxn #(DATA_WIDTH) OTXN;
@@ -84,6 +87,7 @@ class FrameDataScb #(
         bit txn_equal;
 
         txn_equal = exp_otxn.compare(obs_otxn);
+        cmp_cnt++;
         if (txn_equal) begin
             `uvm_info("FrameDataScb", "expected output and actual output match.", UVM_MEDIUM)
         end
@@ -112,6 +116,14 @@ class FrameDataScb #(
             `uvm_error("FrameDataScb", "DUT latency is not as expected.")
             `uvm_info("FrameDataScb", $sformatf("expected latency is %0d clocks.", ref_latency), UVM_NONE)
             `uvm_info("FrameDataScb", $sformatf("actual latency is %0d clocks.", dut_latency), UVM_NONE)
+        end
+    endfunction
+
+    //  a scoreboard that compared nothing has checked nothing
+    function void check_phase(uvm_phase phase);
+        super.check_phase(phase);
+        if (cmp_cnt == 0) begin
+            `uvm_error("FrameDataScb", "no transaction compared during the test.")
         end
     endfunction
 endclass

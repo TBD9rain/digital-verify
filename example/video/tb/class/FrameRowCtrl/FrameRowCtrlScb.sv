@@ -13,6 +13,9 @@
 class FrameRowCtrlScb extends uvm_scoreboard;
     `uvm_component_utils(FrameRowCtrlScb)
 
+    //  transactions compared by value_check
+    int unsigned cmp_cnt = 0;
+
     //  variable definition
     typedef FrameRowCtrlTxn TXN;
 
@@ -78,6 +81,7 @@ class FrameRowCtrlScb extends uvm_scoreboard;
         bit txn_equal;
 
         txn_equal = exp_txn.compare(act_txn);
+        cmp_cnt++;
         if (txn_equal) begin
             `uvm_info("FrameRowCtrlScb", "expected output and actual output match.", UVM_MEDIUM)
         end
@@ -89,5 +93,12 @@ class FrameRowCtrlScb extends uvm_scoreboard;
             act_txn.print();
         end
     endfunction
-endclass
 
+    //  a scoreboard that compared nothing has checked nothing
+    function void check_phase(uvm_phase phase);
+        super.check_phase(phase);
+        if (cmp_cnt == 0) begin
+            `uvm_error("FrameRowCtrlScb", "no transaction compared during the test.")
+        end
+    endfunction
+endclass

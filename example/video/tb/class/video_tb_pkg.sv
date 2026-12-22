@@ -45,5 +45,6 @@ parameter int PIXEL_PER_CLOCK = 1;
 
 `include "VideoBaseTest.sv"
 `include "VideoScbTest.sv"
+`include "VideoSmokeTest.sv"
 
 endpackage
